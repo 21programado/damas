@@ -1,1 +1,1 @@
-Juego de Damas clásico para jugar en Red local.
+Juego de Damas clasico para jugar en Red local.
