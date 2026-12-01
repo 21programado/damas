@@ -1,0 +1,24 @@
+/* Tablero de damas compartido por el celular (jugador.html) y la TV (tv.html). Se adapta al ancho del contenedor. */
+.tablero { position:relative; width:100%; aspect-ratio:1; container-type:inline-size; border-radius:10px; overflow:hidden;
+           background:#34415a; box-shadow:0 0 0 3px #1d2735, 0 14px 40px rgba(0,0,0,.55);
+           touch-action:manipulation; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; }
+.capaC { position:absolute; inset:0; display:grid; grid-template-columns:repeat(8, 1fr); grid-template-rows:repeat(8, 1fr); }
+.cas { position:relative; }
+.cas.clara { background:#dfe6f0; }
+.cas.osc { background:#34415a; }
+.cas.ult::before { content:""; position:absolute; inset:0; background:rgba(255,214,10,.30); }
+.cas.dest::after { content:""; position:absolute; left:33%; top:33%; width:34%; height:34%; border-radius:50%; background:rgba(61,220,151,.9); }
+
+.capaF { position:absolute; inset:0; pointer-events:none; }
+.ficha { position:absolute; width:12.5%; height:12.5%; padding:1.3%; transition:left .25s ease, top .25s ease, opacity .3s, transform .2s; }
+.ficha i { display:block; position:relative; width:100%; height:100%; border-radius:50%;
+           box-shadow:0 2px 5px rgba(0,0,0,.55), inset 0 0 0 3px rgba(255,255,255,.35); }
+.ficha.c1 i { background:radial-gradient(circle at 35% 30%, #9fe0ff, #2bb8ff 55%, #1479b3); }
+.ficha.c2 i { background:radial-gradient(circle at 35% 30%, #ffbcbc, #ff5d5d 55%, #b32d2d); }
+.ficha.rey i::after { content:"♛"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+                      color:#fff; font-size:6cqw; line-height:1; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+.ficha.mov i { box-shadow:0 2px 5px rgba(0,0,0,.55), 0 0 0 3px rgba(61,220,151,.95); }
+.ficha.sel { transform:scale(1.12); }
+.ficha.sel i { box-shadow:0 0 0 3px #ffd60a, 0 0 16px #ffd60a; }
+.ficha.cap { opacity:.35; }
+.ficha.fuera { opacity:0; transform:scale(.6); }

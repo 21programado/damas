@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Damas</title>
+<link rel="stylesheet" href="/static/tablero.css">
+<script src="/static/socket.io.min.js"></script>
+<script src="/static/tablero.js"></script>
+<style>
+  :root { --c1:#2bb8ff; --c2:#ff5d5d; --ok:#3ddc97; --color:#8a97a8; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100dvh; background:#080b10; color:#e8edf5; font-family:Bahnschrift, "Segoe UI", system-ui, sans-serif;
+         display:flex; flex-direction:column; align-items:center; gap:10px; padding:10px; touch-action:manipulation; }
+  #quien { margin:0; font-size:19px; color:var(--color); text-align:center; }
+  #cuenta { display:flex; gap:22px; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+  #cuenta .a { color:var(--c1); } #cuenta .b { color:var(--c2); }
+  #cuenta .turno { text-decoration:underline; text-underline-offset:5px; }
+  #estado { min-height:1.5em; font-size:17px; text-align:center; color:var(--ok); }
+  #estado.alerta { color:#ffd60a; }
+  #tablero { width:min(100%, calc(100dvh - 215px)); max-width:640px; }
+  #botones { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  button { padding:11px 18px; font:inherit; font-size:16px; font-weight:700; border:0; border-radius:10px; background:#1b2533; color:#e8edf5; }
+  button.on { background:#2a3b52; box-shadow:inset 0 0 0 2px var(--ok); }
+  #btn-listo { background:var(--ok); color:#06210f; font-size:18px; padding:12px 26px; }
+</style>
+</head>
+<body>
+<h2 id="quien">Conectando…</h2>
+<div id="cuenta"><span class="a" id="n1">● 12</span><span class="b" id="n2">● 12</span></div>
+<div id="estado"></div>
+<div id="tablero"></div>
+<div id="botones">
+  <button id="btn-listo" hidden>¡Estoy listo!</button>
+  <button id="btn-ayuda">Ayuda: no</button>
+  <button id="btn-rendir" hidden>Rendirse</button>
+</div>
+
+<script>
+// Cada navegador guarda un código: así, si el celular se duerme o se recarga la página, vuelve a ocupar su lugar.
+const token = (() => {
+  try {
+    let t = localStorage.getItem("damas_token");
+    if (!t) { t = (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)); localStorage.setItem("damas_token", t); }
+    return t;
+  } catch { return Math.random().toString(36).slice(2); }
+})();
+const socket = io({ query: { token } });
+const $ = (id) => document.getElementById(id);
+const NOM = { 1: "AZUL", 2: "ROJO" };
+const tab = new Tablero($("tablero"), { color: 1, alClick: clickCasilla });
+let yo = -1, E = null, sel = null, ayuda = false, turnoPrevio = false, timerAviso = null;
+try { ayuda = localStorage.getItem("damas_ayuda") === "1"; } catch {}
+
+const miTurno = () => !!E && E.fase === "juego" && E.turno === yo && E.presentes.length === 2;
+
+function textoEstado() {
+  if (yo === 0) return "Sala llena: estás mirando";
+  if (E.fase === "fin") return (E.ganador === 0 ? "Tablas" : E.ganador === yo ? "¡Ganaste!" : "Perdiste") + " · " + E.motivo;
+  if (E.presentes.length < 2) return E.fase === "juego" ? "Esperando que vuelva el rival…" : "Esperando al rival…";
+  if (E.fase === "espera") return E.listos.includes(yo) ? "Esperando al rival…" : "Tocá «Estoy listo» para empezar";
+  if (E.turno !== yo) return "Turno del rival";
+  return E.parcial !== null ? "Seguí capturando con la misma ficha" : E.obligatoria ? "Tu turno · hay captura obligatoria" : "Tu turno";
+}
+
+function render() {
+  if (!E || yo < 0) return;
+  tab.fijarColor(yo || 1);
+  if (E.parcial !== null) sel = E.parcial;
+  else if (!miTurno() || !E.piezas.some((p) => p.id === sel)) sel = null;
+  tab.pintar(E, { sel, ayuda, turno: miTurno() });
+
+  if (yo) {
+    document.documentElement.style.setProperty("--color", yo === 1 ? "var(--c1)" : "var(--c2)");
+    $("quien").textContent = `Sos ${NOM[yo]}` + (yo === 1 && E.fase !== "fin" ? " · empezás" : "");
+  } else { document.documentElement.style.setProperty("--color", "#8a97a8"); $("quien").textContent = "Mirando la partida"; }
+  $("n1").textContent = "● " + E.n1; $("n2").textContent = "● " + E.n2;
+  $("n1").classList.toggle("turno", E.fase === "juego" && E.turno === 1);
+  $("n2").classList.toggle("turno", E.fase === "juego" && E.turno === 2);
+  $("estado").textContent = textoEstado(); $("estado").classList.remove("alerta");
+  $("btn-listo").hidden = !(yo && E.fase !== "juego" && E.presentes.length === 2 && !E.listos.includes(yo));
+  $("btn-listo").textContent = E.fase === "fin" ? "Revancha" : "¡Estoy listo!";
+  $("btn-rendir").hidden = !(yo && E.fase === "juego");
+  if (miTurno() && !turnoPrevio) navigator.vibrate?.(30);  // aviso suave cuando te toca
+  turnoPrevio = miTurno();
+}
+
+function aviso(msg) {
+  $("estado").textContent = msg; $("estado").classList.add("alerta");
+  clearTimeout(timerAviso); timerAviso = setTimeout(render, 2500);
+}
+
+function clickCasilla(r, c) {
+  if (!E || !yo) return;
+  if (!miTurno()) { if (E.fase === "juego") aviso("Es el turno del rival"); return; }
+  const p = E.piezas.find((q) => q.r === r && q.c === c && !q.cap);
+  if (p && p.color === yo) {
+    if (E.parcial !== null && p.id !== E.parcial) return aviso("Seguí capturando con la misma ficha");
+    sel = p.id; render(); return;
+  }
+  if (sel === null) return;
+  const f = E.piezas.find((q) => q.id === sel);
+  socket.emit("mover", { de: [f.r, f.c], a: [r, c] });
+}
+
+socket.on("rol", (d) => { yo = d.color; render(); });
+socket.on("estado", (e) => { E = e; render(); });
+socket.on("aviso", (d) => aviso(d.msg));
+socket.on("disconnect", () => { yo = -1; $("quien").textContent = "Reconectando…"; $("estado").textContent = ""; });
+
+$("btn-listo").onclick = () => socket.emit("listo");
+$("btn-rendir").onclick = () => { if (confirm("¿Rendirte y dar la partida por perdida?")) socket.emit("rendirse"); };
+function pintarAyuda() { $("btn-ayuda").textContent = "Ayuda: " + (ayuda ? "sí" : "no"); $("btn-ayuda").classList.toggle("on", ayuda); }
+$("btn-ayuda").onclick = () => { ayuda = !ayuda; try { localStorage.setItem("damas_ayuda", ayuda ? "1" : "0"); } catch {} pintarAyuda(); render(); };
+pintarAyuda();
+</script>
+</body>
+</html>

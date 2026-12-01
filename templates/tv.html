@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Damas - TV</title>
+<link rel="stylesheet" href="/static/tablero.css">
+<script src="/static/socket.io.min.js"></script>
+<script src="/static/tablero.js"></script>
+<style>
+  :root { --c1:#2bb8ff; --c2:#ff5d5d; --ok:#3ddc97; --bg:#080b10; --panel:#121823; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; overflow:hidden; background:var(--bg); color:#e8edf5; font-family:Bahnschrift, "Segoe UI", system-ui, sans-serif;
+         display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; }
+  #hud { width:min(96vw, calc(100vh - 150px), 900px); display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px; }
+  .card { display:flex; align-items:baseline; gap:12px; padding:6px 18px; background:var(--panel); border-radius:12px; border-bottom:4px solid; opacity:.6; transition:opacity .2s, transform .2s; }
+  .card.turno { opacity:1; transform:scale(1.05); }
+  .card.c1 { border-color:var(--c1); color:var(--c1); justify-self:start; }
+  .card.c2 { border-color:var(--c2); color:var(--c2); justify-self:end; flex-direction:row-reverse; }
+  .card small { font-size:15px; color:#9aa7b8; }
+  .card b { font-size:clamp(34px, 6vh, 60px); line-height:1; font-variant-numeric:tabular-nums; }
+  #centro { text-align:center; min-width:0; }
+  #estado { font-size:clamp(15px, 2.6vh, 24px); font-weight:700; color:var(--ok); }
+  #chips, #url { font-size:clamp(13px, 2vh, 17px); color:#9aa7b8; margin-top:4px; }
+  #url b { color:var(--ok); }
+  #tablero { width:min(96vw, calc(100vh - 150px), 900px); }
+  #barra { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  button { padding:8px 16px; font:inherit; font-size:15px; font-weight:600; border:0; border-radius:8px; cursor:pointer; background:#1b2533; color:#e8edf5; }
+  button:hover { background:#27344a; }
+  button:focus-visible { outline:3px solid var(--ok); outline-offset:2px; }
+  button.on { background:var(--ok); color:#06210f; }
+  #btn-empezar { background:var(--ok); color:#06210f; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div class="card c1" id="k1"><small>Azul</small><b id="n1">12</b></div>
+  <div id="centro"><div id="estado">Esperando jugadores (0/2)</div><div id="chips"></div><div id="url"></div></div>
+  <div class="card c2" id="k2"><small>Rojo</small><b id="n2">12</b></div>
+</div>
+<div id="tablero"></div>
+<div id="barra">
+  <button id="btn-audio" class="on">Sonido: sí (M)</button>
+  <button id="btn-empezar" hidden>Empezar (R)</button>
+  <button id="btn-full">Pantalla completa (F)</button>
+  <button id="btn-cerrar" hidden>Cerrar juego</button>
+</div>
+
+<script>
+const socket = io({ query: { tipo: "tv" } });
+const $ = (id) => document.getElementById(id);
+const NOM = { 1: "azul", 2: "rojo" };
+const tab = new Tablero($("tablero"), { color: 1 });  // la TV muestra el tablero desde el lado del azul
+let E = null, urlMando = "";
+
+// ---------- Sonido (Web Audio, sin archivos) ----------
+let audio = null, sonido = true;
+function iniciarAudio() { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); }
+["click", "keydown", "touchstart"].forEach((ev) => document.addEventListener(ev, iniciarAudio));
+function tono(f, dur, tipo = "square", delay = 0, vol = 0.12) {
+  if (!sonido || !audio) return;
+  const t = audio.currentTime + delay, o = audio.createOscillator(), g = audio.createGain();
+  o.type = tipo; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + dur);
+}
+socket.on("sonido", (d) => {
+  if (d.tipo === "mover") tono(330, 0.07, "triangle");
+  else if (d.tipo === "captura") { tono(220, 0.1, "square"); tono(150, 0.14, "square", 0.08); }
+  else if (d.tipo === "corona") [523, 659, 784].forEach((f, i) => tono(f, 0.12, "triangle", i * 0.1));
+  else if (d.tipo === "victoria") [440, 554, 659, 880].forEach((f, i) => tono(f, i === 3 ? 0.5 : 0.12, "square", i * 0.13));
+});
+function alternarSonido() {
+  iniciarAudio(); sonido = !sonido;
+  $("btn-audio").textContent = sonido ? "Sonido: sí (M)" : "Sonido: no (M)";
+  $("btn-audio").classList.toggle("on", sonido); tono(520, 0.08);
+}
+
+// ---------- Controles ----------
+const empezar = () => socket.emit("revancha");
+$("btn-audio").onclick = alternarSonido;
+$("btn-empezar").onclick = empezar;
+$("btn-full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+if (["127.0.0.1", "localhost"].includes(location.hostname)) {  // solo en la TV abierta desde la propia PC
+  $("btn-cerrar").hidden = false;
+  $("btn-cerrar").onclick = () => { if (confirm("¿Cerrar el servidor del juego?")) socket.emit("apagar"); };
+}
+document.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "m") alternarSonido(); else if (k === "r") empezar(); else if (k === "f") $("btn-full").click();
+});
+
+// ---------- Estado ----------
+function textoEstado() {
+  if (E.fase === "fin") return E.ganador === 0 ? `Tablas · ${E.motivo}` : `¡Ganó el ${NOM[E.ganador]}! · ${E.motivo}`;
+  if (E.presentes.length < 2) return E.fase === "juego" ? "Esperando que vuelva un jugador…" : `Esperando jugadores (${E.presentes.length}/2)`;
+  if (E.fase === "espera") return "¡Preparados! Cada jugador toca «Estoy listo»";
+  return `Turno del ${NOM[E.turno]}` + (E.parcial !== null ? " · sigue capturando" : "");
+}
+function render() {
+  if (!E) return;
+  tab.pintar(E);
+  $("n1").textContent = E.n1; $("n2").textContent = E.n2;
+  $("k1").classList.toggle("turno", E.fase === "juego" && E.turno === 1);
+  $("k2").classList.toggle("turno", E.fase === "juego" && E.turno === 2);
+  $("estado").textContent = textoEstado();
+  const chip = (c) => `${NOM[c][0].toUpperCase() + NOM[c].slice(1)}: ` + (!E.presentes.includes(c) ? "sin conectar" : E.listos.includes(c) ? "✓ listo" : "conectado");
+  $("chips").textContent = E.fase === "juego" ? "" : chip(1) + "   ·   " + chip(2);
+  $("url").innerHTML = E.fase !== "juego" && urlMando ? `Entrá desde el celular a <b>${urlMando}</b>` : "";
+  $("btn-empezar").hidden = !(E.fase !== "juego" && E.presentes.length === 2);
+  $("btn-empezar").textContent = E.fase === "fin" ? "Revancha (R)" : "Empezar (R)";
+}
+socket.on("info", (d) => { urlMando = d.url; render(); });
+socket.on("estado", (e) => { E = e; render(); });
+socket.on("aviso", (d) => { $("estado").textContent = d.msg; });
+</script>
+</body>
+</html>
